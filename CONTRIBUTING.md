@@ -6,7 +6,8 @@ Contributors can add new useful tools by following the below steps:
 
 **Step 1**: Raise a **new issue** stating that you want to:
 
-- Add a new MCP tool that could benefit the dev community and make their life easier. Describe what the tool does.
+- Add a capability that could benefit the dev community. Note that this usually means a new
+  enum value or field on an existing tool rather than a new tool - see [DESIGN.md](DESIGN.md).
 - Improve an existing tool.
 - Improve a tool's description or input schema, so that models pick the right tool with the right arguments.
 
@@ -46,18 +47,35 @@ or over streamable HTTP, which serves the MCP endpoint at `http://127.0.0.1:8000
 
 ## Adding a tool
 
-Tools live in `src/tools/`, one module per category. To add one:
+This server deliberately exposes **5 workflow-shaped tools**, not one tool per upstream
+function. Read [DESIGN.md](DESIGN.md) before adding a sixth — most additions belong as a new
+enum value or `include` field on an existing tool, not as a new entry in the tool list.
 
-1. Write a plain function in the relevant module and decorate it with `@mcp.tool`.
-2. Give every parameter a type annotation and a default where appropriate — FastMCP
-   derives the input JSON schema from the signature.
-3. Write a docstring. Its first line is the tool description the model reads to
-   decide whether to call your tool, so make it concrete and include an example.
-   Document non-obvious arguments in an `Args:` block.
-4. Wrap the underlying `foss42` call in `src.errors.call()` so `ValueError` and
-   `NotImplementedError` reach the client as readable `ToolError` messages instead
-   of being masked.
-5. Add tests in `tests/` and bump the tool count in `tests/test_server.py`.
+Tools live in `src/tools/`. The checklist:
+
+1. **Is it a workflow, or an endpoint?** If an agent would always call your tool alongside
+   another, they are one tool. If it varies only by a parameter, it is a parameter.
+2. **Annotate it** with all four hints. Unannotated tools are assumed destructive and
+   open-world by MCP clients:
+   ```python
+   @mcp.tool(annotations=ToolAnnotations(
+       readOnlyHint=True, idempotentHint=True,
+       openWorldHint=False, destructiveHint=False))
+   ```
+3. **Constrain the inputs.** An enum for any closed set; `Field(ge=..., le=...,
+   max_length=...)` for ranges. Constraints belong in the schema, not in prose.
+4. **Describe every parameter** with `Annotated[T, Field(description=...)]`, and give the
+   tool a docstring with concrete input/output examples. Both are enforced by
+   `tests/test_server.py`.
+5. **Annotate the return type** so FastMCP emits an output schema and validated
+   `structuredContent`.
+6. **Accept a list** if agents would plausibly call it in a loop.
+7. **Make errors actionable** — name the valid values, the closest matches, or the next tool
+   to call. Raise `ToolError` (via `src.errors.call()` for foss42 failures); anything else is
+   masked from the client.
+8. **Cap and signpost large responses** — return `total`/`shown` and a note on how to narrow.
+9. **Update the inventory** in `tests/test_server.py`, the tool tables in `README.md`, and
+   the scorecard in `DESIGN.md` — from a real measurement, not an estimate.
 
 ## Testing
 

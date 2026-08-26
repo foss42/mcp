@@ -1,12 +1,17 @@
 # foss42 MCP Server
 
-An [MCP](https://modelcontextprotocol.io) server that exposes the
+An [MCP](https://modelcontextprotocol.io) server exposing the
 [foss42](https://github.com/foss42/foss42-core) utilities behind
-[API Dash](https://apidash.dev) as tools for LLM clients — country data lookup,
-text and case conversion, and human-friendly formatting of numbers and dates.
+[API Dash](https://apidash.dev) — country data, text and case conversion, and
+human-friendly number and date formatting.
 
-Built with [FastMCP](https://gofastmcp.com). **35 tools**, no API key, no network
-calls — everything runs locally against the bundled `foss42` data.
+Built with [FastMCP](https://gofastmcp.com). **5 workflow-shaped tools**, no API key, no
+network calls — everything runs locally against bundled data.
+
+> Designed for agents, not as an endpoint-per-tool port. A REST-faithful port needed 35
+> tools, answered "what's the population of Germany?" with **Georgia's**, and silently
+> returned every snake_case field name unchanged when asked for camelCase.
+> See **[DESIGN.md](DESIGN.md)** for the reasoning and measured before/after.
 
 - [Quick start](#quick-start)
 - [Connecting a client](#connecting-a-client)
@@ -43,7 +48,7 @@ The MCP endpoint is then `http://<host>:<port>/mcp`.
 | `--host` | `127.0.0.1` | Bind address (http only) |
 | `--port` | `8000` | Bind port (http only) |
 
-To try the tools by hand before wiring up a client, see **[TESTING.md](TESTING.md)**.
+To try the tools by hand, see **[TESTING.md](TESTING.md)**.
 
 ## Connecting a client
 
@@ -66,84 +71,140 @@ claude mcp add foss42 -- /path/to/mcp/.venv/bin/python /path/to/mcp/server.py
 }
 ```
 
-Use absolute paths in both cases, and point at the venv's interpreter rather than a
-bare `python` so the client picks up the installed dependencies.
+Use absolute paths, and point at the venv's interpreter rather than a bare `python`.
+
+All five tools are annotated `readOnlyHint`, `idempotentHint`, `destructiveHint: false` and
+`openWorldHint: false`, so clients can skip confirmation prompts.
 
 ## Tools
 
-### Country data — 6 tools
+### `get_country_info`
 
-Every tool except `list_country_codes` takes a `code`, which may be an ISO 3166-1
-**alpha-2 or alpha-3** country code (`US` or `USA`).
+Look up one or more countries and return only the fields you ask for.
 
-| Tool | Returns | Example |
-| --- | --- | --- |
-| `list_country_codes` | Map of country name to alpha-2 code | `{"India": "IN", ...}` |
-| `get_country_name` | Popularly used name | `IN` → `India` |
-| `get_official_country_name` | Full official name | `US` → `United States of America (the)` |
-| `get_country_flag` | Flag emoji | `IN` → `🇮🇳` |
-| `get_country_data` | World Bank data: area, population, female population percent | `US` → `{"area": 9831510.0, "population": 331893745, ...}` |
-| `get_country_subdivisions` | List of `{code, name, category}` | `US` → 57 states, districts and outlying areas |
+```python
+get_country_info(country: str | list[str], include: list[CountryField] = None)
+```
 
-### Humanize — 4 tools
+`country` takes a **name, alias, or ISO alpha-2/alpha-3 code**. You never need to know the
+code. Pass a list to look up several at once.
 
-| Tool | Arguments | Example |
-| --- | --- | --- |
-| `humanize_bytes` | `num`, `digits`, `prefix`, `add_space`, `trailing_zeros` | `24117248` → `23 MB` |
-| `humanize_social` | `num`, `digits`, `system`, `add_space`, `trailing_zeros` | `24117248` → `24.1M` |
-| `humanize_rank` | `num` | `3` → `3rd` |
-| `humanize_time` | `dt`, `dt_ref`, `fmt`, `units`, `cutoff_now`, `add_adverb`, `use_article`, `round_down` | `2020-12-27T18:31:29` → `5 years ago` |
+Resolution is forgiving: diacritics, punctuation and the definite article are normalised
+(`Türkiye`, `Turkiye`, `U.S.A.`, `The Netherlands`), historical and colloquial names resolve
+(`Burma` → Myanmar, `Swaziland` → Eswatini, `Holland` → Netherlands, `Great Britain` → GB),
+and an ambiguous input is reported rather than guessed:
 
-Only the first argument of each is required. Notable options: `prefix=true` spells
-the unit out (`23 megabytes`); `system` selects the numbering system (`NA`, `UK`,
-`SS`); `units=SHORT` abbreviates durations (`5 y`).
+```
+"Korea" → 'Korea' matches more than one country: North Korea (KP), South Korea (KR).
+          Pass the one you mean, or use search_countries to compare them.
+```
 
-### Text conversion — 5 tools
+`include` selects fields; the default is `names`, `codes`, `flag`, `stats`.
 
-All take a single `text` argument, except `slugify_text` which also accepts `sep`.
-
-| Tool | Example |
+| Field | Contents |
 | --- | --- |
-| `slugify_text` | `Grass is green` → `grass-is-green` |
-| `phone_to_numeric` | `1-800-FLOWERS` → `1-800-3569377` |
-| `to_leet` | `Grass is green` → `9®@$$ !$ 9®33и` |
-| `to_upside_down` | `Grass is green` → `uǝǝɹƃ sᴉ ssɐɹ⅁` |
-| `to_mirror` | `Grass is green` → `nɘɘាϱ ƨ𝗂 ƨƨ𐑇ាᘐ` |
+| `names` | Common name, official name, known aliases |
+| `codes` | ISO 3166-1 alpha-2 and alpha-3 |
+| `flag` | Flag emoji |
+| `phone` | International dialing code, e.g. `+44` |
+| `stats` | Area, population, female population percent (World Bank) |
+| `region` | Continent and UN subregion |
+| `subdivisions` | States/provinces with code, name, category |
 
-### Case conversion — 20 tools
+Subdivision data exists for 11 countries: AE, AU, CA, CH, CN, ES, IN, JP, KR, SG, US. The
+tool says so rather than making you find out by failing.
 
-All take a single `text` argument. Using `Grass is green` as input:
+```jsonc
+// get_country_info("UK", include=["flag", "stats", "phone"])
+{
+  "country": "United Kingdom", "alpha2": "GB", "flag": "🇬🇧",
+  "intl_phone_code": "+44",
+  "stats": { "area": 243610.0, "population": 67326569, "population_female_percent": 50.58 }
+}
+```
 
-| Tool | Result | Tool | Result |
+### `search_countries`
+
+Find countries by partial name or region when you don't know the exact name.
+
+```python
+search_countries(query: str = None, region: str = None, limit: int = 25)
+```
+
+Regions are the 5 continents (`Africa`, `Americas`, `Asia`, `Europe`, `Oceania`) plus UN
+subregions such as `South America`, `Western Europe`, `Southern Asia`, `Caribbean` — 30 in
+total. Returns `{matches, total, shown}` and a `note` when truncated.
+
+### `transform_text`
+
+Convert text between naming conventions and other styles.
+
+```python
+transform_text(text: str | list[str], style: TextStyle, separator: str = "-")
+```
+
+Pass a list to convert many strings in one call. Identifier styles normalise `_`, `-`, `.`,
+spaces and camelCase boundaries first, so `user_id`, `user-id`, `user id` and `userId` all
+give the same result, and `XMLHttpRequest` → `xml_http_request`.
+
+Using `Grass is green` as input:
+
+| Style | Result | Style | Result |
 | --- | --- | --- | --- |
-| `to_lower_case` | `grass is green` | `to_constant_case` | `GRASS_IS_GREEN` |
-| `to_upper_case` | `GRASS IS GREEN` | `to_camel_snake_case` | `grass_Is_Green` |
-| `to_capital_case` | `Grass Is Green` | `to_pascal_snake_case` | `Grass_Is_Green` |
-| `to_title_case` | `Grass Is Green` | `to_dot_case` | `grass.is.green` |
-| `to_sentence_case` | `Grass is green` | `to_kebab_case` | `grass-is-green` |
-| `to_swap_case` | `gRASS IS GREEN` | `to_cobol_case` | `GRASS-IS-GREEN` |
-| `to_flat_case` | `grassisgreen` | `to_train_case` | `Grass-Is-Green` |
-| `to_pascal_case` | `GrassIsGreen` | `camel_to_lower_case` | `grassIsGreen` → `grass is green` |
-| `to_camel_case` | `grassIsGreen` | `snake_to_lower_case` | `grass_is_green` → `grass is green` |
-| `to_snake_case` | `grass_is_green` | `kebab_to_lower_case` | `grass-is-green` → `grass is green` |
+| `lower` | grass is green | `constant` | GRASS_IS_GREEN |
+| `upper` | GRASS IS GREEN | `camel_snake` | grass_Is_Green |
+| `capital` | Grass Is Green | `pascal_snake` | Grass_Is_Green |
+| `title` | Grass Is Green | `dot` | grass.is.green |
+| `sentence` | Grass is green | `kebab` | grass-is-green |
+| `swap` | gRASS IS GREEN | `cobol` | GRASS-IS-GREEN |
+| `flat` | grassisgreen | `train` | Grass-Is-Green |
+| `upper_flat` | GRASSISGREEN | `slug` | grass-is-green |
+| `pascal` | GrassIsGreen | `camel` | grassIsGreen |
+| `snake` | grass_is_green | | |
+
+Reverse styles turn an identifier into words: `camel_to_words`, `snake_to_words`,
+`kebab_to_words`. Also `phone_to_numeric` (`1-800-FLOWERS` → `1-800-3569377`) and the
+novelty styles `leet`, `upside_down`, `mirror`.
+
+### `humanize_number`
+
+```python
+humanize_number(value: int | list[int], style: "bytes" | "social" | "rank", ...)
+```
+
+| Style | Example |
+| --- | --- |
+| `bytes` | `24117248` → `23 MB` (`spell_out=true` → `23 megabytes`) |
+| `social` | `24117248` → `24.1M` (`system` = `NA`/`UK`/`SS`) |
+| `rank` | `3` → `3rd`, `11` → `11th`, `61` → `61st` |
+
+`digits` and `add_space` default per style, so the common case needs only `value` and `style`.
+Pass a list to format a whole column in one call.
+
+### `humanize_time`
+
+```python
+humanize_time(dt: str, dt_ref: str = None, fmt: str = None, units: "FULL" | "SHORT" = "FULL", ...)
+```
+
+`2020-12-27T18:31:29` → `5 years ago` (with `add_adverb=true`).
 
 ## Errors
 
-Tools raise `ToolError`, so the client receives a readable message rather than a
-generic failure:
+Tools raise `ToolError`, so failures reach the client as readable, actionable messages:
 
 ```jsonc
-// get_country_data with code="INVALID"
+// get_country_info(country="Germny")
 {
-  "content": [{ "type": "text", "text": "Invalid country code is provided." }],
+  "content": [{ "type": "text", "text":
+    "No country matches 'Germny'. Closest matches: Germany (DE), Guernsey (GG). Pass one of those, or use search_countries to browse." }],
   "isError": true
 }
 ```
 
-Invalid input is caught in two places: pydantic rejects anything that violates the
-input schema (e.g. a negative `num`) before the tool body runs, and `src/errors.py`
-translates the `ValueError` and `NotImplementedError` that foss42 raises for
-unknown or unsupported countries.
+Invalid input is caught in two places: pydantic rejects anything violating the input schema
+(a negative `value`, an unknown `style`) before the tool body runs, and `src/errors.py`
+translates foss42's exceptions into messages that name the fix.
 
 ## Development
 
@@ -152,23 +213,25 @@ unknown or unsupported countries.
 .venv/bin/python -m pytest
 ```
 
-Tests drive the server in-process via `fastmcp.Client(mcp)` — no subprocess, no
-network. See **[TESTING.md](TESTING.md)** for manual testing with the MCP Inspector,
-and **[CONTRIBUTING.md](CONTRIBUTING.md)** for how to add a tool.
+Tests drive the server in-process via `fastmcp.Client(mcp)` — no subprocess, no network. See
+**[TESTING.md](TESTING.md)** for manual testing with the MCP Inspector, **[DESIGN.md](DESIGN.md)**
+for why the tool surface looks like this, and **[CONTRIBUTING.md](CONTRIBUTING.md)** for how
+to add a tool.
 
 ### Layout
 
 ```
 server.py            entrypoint and transport selection
 src/mcp_app.py       the FastMCP instance
+src/countries.py     country name/alias/code resolution and data assembly
+src/enums.py         TextStyle, CountryField, HumanizeStyle, SystemEnum, DateUnitsEnum
 src/errors.py        foss42 exceptions -> ToolError
-src/enums.py         SystemEnum, DateUnitsEnum
-src/tools/           country, humanize, convert, case_convert
+src/tools/           country, humanize, text
 tests/               pytest suite using the in-memory client
 ```
 
-Tool logic lives in [foss42/foss42-core](https://github.com/foss42/foss42-core);
-this repo is the MCP layer over it. Data and algorithm changes belong upstream.
+Tool logic lives in [foss42/foss42-core](https://github.com/foss42/foss42-core); this repo is
+the MCP layer over it. Data and algorithm changes belong upstream.
 
 ## License
 

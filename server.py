@@ -3,7 +3,7 @@
 import argparse
 
 from src.mcp_app import mcp
-from src.tools import case_convert, convert, country, humanize  # noqa: F401
+from src.tools import country, humanize, text  # noqa: F401
 
 
 def main() -> None:

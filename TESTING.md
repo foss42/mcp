@@ -42,8 +42,8 @@ npx -y @modelcontextprotocol/inspector .venv/bin/python server.py
 It prints a URL with a pre-filled session token — open it in your browser. Then:
 
 1. Click **Connect**. The connection status should go green.
-2. Open the **Tools** tab and click **List Tools**. You should see **35** tools.
-3. Pick one, e.g. `get_country_data`, fill in `code` = `US`, and click **Run Tool**.
+2. Open the **Tools** tab and click **List Tools**. You should see **5** tools.
+3. Pick one, e.g. `get_country_info`, fill in `country` = `UK`, and click **Run Tool**.
 4. The result pane shows the response, the structured content, and `isError`.
 
 The left pane shows the raw JSON-RPC traffic, which is the quickest way to see what
@@ -60,7 +60,7 @@ and CI.
 npx -y @modelcontextprotocol/inspector --cli .venv/bin/python server.py --method tools/list
 ```
 
-**Count them** (expect `35`):
+**Count them** (expect `5`):
 
 ```bash
 npx -y @modelcontextprotocol/inspector --cli .venv/bin/python server.py --method tools/list 2>/dev/null | grep -c '"name"'
@@ -69,33 +69,33 @@ npx -y @modelcontextprotocol/inspector --cli .venv/bin/python server.py --method
 **Call a tool** — pass each argument as `name=value` after `--tool-arg`:
 
 ```bash
-npx -y @modelcontextprotocol/inspector --cli .venv/bin/python server.py --method tools/call --tool-name get_country_flag --tool-arg code=IN
+npx -y @modelcontextprotocol/inspector --cli .venv/bin/python server.py --method tools/call --tool-name get_country_info --tool-arg country=IN 'include=["flag"]'
 ```
 
 ```json
 {
-  "content": [{ "type": "text", "text": "🇮🇳" }],
-  "structuredContent": { "result": "🇮🇳" },
+  "content": [{ "type": "text", "text": "{\"country\":\"India\",\"alpha2\":\"IN\",\"flag\":\"🇮🇳\"}" }],
   "isError": false
 }
 ```
 
-**Multiple arguments** — list them after a single `--tool-arg`:
+**Multiple arguments** — list them after a single `--tool-arg`. Quote any JSON-array value
+so your shell doesn't try to glob the brackets (`'include=["flag"]'`):
 
 ```bash
-npx -y @modelcontextprotocol/inspector --cli .venv/bin/python server.py --method tools/call --tool-name humanize_bytes --tool-arg num=24117248 digits=2
+npx -y @modelcontextprotocol/inspector --cli .venv/bin/python server.py --method tools/call --tool-name humanize_number --tool-arg value=24117248 style=bytes digits=2
 ```
 
-**Check that errors surface properly.** An unknown country code should come back as
-a readable message with `isError: true`, not a generic failure:
+**Check that errors surface properly.** An unresolvable country should come back with
+`isError: true` and a message naming the closest matches, not a generic failure:
 
 ```bash
-npx -y @modelcontextprotocol/inspector --cli .venv/bin/python server.py --method tools/call --tool-name get_country_data --tool-arg code=INVALID
+npx -y @modelcontextprotocol/inspector --cli .venv/bin/python server.py --method tools/call --tool-name get_country_info --tool-arg country=Germny
 ```
 
 ```json
 {
-  "content": [{ "type": "text", "text": "Invalid country code is provided." }],
+  "content": [{ "type": "text", "text": "No country matches 'Germny'. Closest matches: Germany (DE), Guernsey (GG). Pass one of those, or use search_countries to browse." }],
   "isError": true
 }
 ```
@@ -115,7 +115,7 @@ Then point the Inspector at the endpoint with `--transport http`. Note that the 
 includes the `/mcp` path:
 
 ```bash
-npx -y @modelcontextprotocol/inspector --cli http://127.0.0.1:8765/mcp --transport http --method tools/call --tool-name get_country_flag --tool-arg code=IN
+npx -y @modelcontextprotocol/inspector --cli http://127.0.0.1:8765/mcp --transport http --method tools/call --tool-name get_country_info --tool-arg country=IN
 ```
 
 UI mode works the same way — launch `npx -y @modelcontextprotocol/inspector`, then
@@ -123,36 +123,55 @@ choose **Streamable HTTP** as the transport type and enter the same URL.
 
 ## A full manual pass
 
-One call per tool category, with the output each should produce. Paste the block
-into a shell to check the whole server at once:
+One call per tool, with the output each should produce. Paste the block into a shell to check
+the whole server at once — the helper is a function rather than a variable so it works in
+both bash and zsh:
 
 ```bash
-INSPECT="npx -y @modelcontextprotocol/inspector --cli .venv/bin/python server.py --method tools/call --tool-name"
+inspect() {
+  npx -y @modelcontextprotocol/inspector --cli .venv/bin/python server.py \
+    --method tools/call --tool-name "$@" 2>/dev/null
+}
 
-$INSPECT get_country_name          --tool-arg code=IN                                  # India
-$INSPECT get_official_country_name --tool-arg code=US                                  # United States of America (the)
-$INSPECT get_country_data          --tool-arg code=US                                  # {"area": 9831510.0, "population": ...}
-$INSPECT get_country_subdivisions  --tool-arg code=US                                  # 57 entries, each {code, name, category}
-$INSPECT humanize_bytes            --tool-arg num=24117248                             # 23 MB
-$INSPECT humanize_social           --tool-arg num=24117248 digits=1                    # 24.1M
-$INSPECT humanize_rank             --tool-arg num=3                                    # 3rd
-$INSPECT humanize_time             --tool-arg dt=2020-12-27T18:31:29 add_adverb=true   # 5 years ago
-$INSPECT slugify_text              --tool-arg text="Grass is green"                    # grass-is-green
-$INSPECT phone_to_numeric          --tool-arg text=1-800-FLOWERS                       # 1-800-3569377
-$INSPECT to_snake_case             --tool-arg text="Grass is green"                    # grass_is_green
-$INSPECT to_pascal_case            --tool-arg text="grass is green"                    # GrassIsGreen
+inspect get_country_info --tool-arg country=India                            # names, codes, flag, stats
+inspect get_country_info --tool-arg country=UK 'include=["phone"]'           # +44
+inspect search_countries --tool-arg region=Asia                              # 50 countries, truncated to 25
+inspect transform_text   --tool-arg text=user_id style=camel                 # userId
+inspect transform_text   --tool-arg text="Grass is green" style=slug         # grass-is-green
+inspect humanize_number  --tool-arg value=24117248 style=bytes               # 23 MB
+inspect humanize_number  --tool-arg value=3 style=rank                       # 3rd
+inspect humanize_number  --tool-arg 'value=[1,2,3]' style=rank               # 1st, 2nd, 3rd
+inspect humanize_time    --tool-arg dt=2020-12-27T18:31:29 add_adverb=true   # 5 years ago
 ```
 
-Worth checking beyond the happy path:
+Worth checking beyond the happy path — these are the behaviours the redesign exists for
+(see [DESIGN.md](DESIGN.md)):
 
 | Case | Call | Expected |
 | --- | --- | --- |
-| Alpha-3 codes | `get_country_name code=IND` | `India` — every country tool takes alpha-2 or alpha-3 |
-| Invalid code | `get_country_data code=INVALID` | `isError: true`, "Invalid country code is provided." |
-| Unsupported country | `get_country_subdivisions code=AQ` | `isError: true`, "...currently not supported..." |
-| Schema validation | `humanize_bytes num=-1` | `isError: true`, a pydantic validation error — `num` is declared non-negative, so this is rejected before the tool body runs |
-| Enum argument | `humanize_social num=24117248 digits=1 system=UK` | `24.1m` (lowercase suffix) |
-| No arguments | `list_country_codes` | Map of country name to alpha-2 code |
+| No ISO code needed | `get_country_info country=Britain` | Resolves to `GB` |
+| Alpha-3 | `get_country_info country=IND` | Resolves to `IN` |
+| Historical name | `get_country_info country=Burma` | Resolves to `MM` (Myanmar) |
+| Diacritics and punctuation | `get_country_info country=Turkiye` | Resolves to `TR` |
+| Ambiguity flagged, not guessed | `get_country_info country=Korea` | `isError`, names both `KP` and `KR` |
+| No silent wrong answer | `get_country_info country=Germany` | `DE`, not Georgia |
+| Typo suggestion | `get_country_info country=Germny` | `isError`, names Germany (DE) |
+| Batch lookup | `get_country_info 'country=["India","China"]'` | Two records in one call |
+| Batch formatting | `humanize_number 'value=[1,2,3]' style=rank` | `["1st","2nd","3rd"]` in one call |
+| Coverage stated, not discovered | `get_country_info country=Brazil 'include=["subdivisions"]'` | `null` plus a note listing the 11 supported countries |
+| Identifier normalising | `transform_text text=user_id style=camel` | `userId`, not `user_id` |
+| Acronyms | `transform_text text=XMLHttpRequest style=snake` | `xml_http_request` |
+| Schema validation | `humanize_number value=-1 style=bytes` | `isError`, pydantic rejects before the body runs |
+| Enum validation | `humanize_number value=1 style=furlongs` | `isError`, lists valid styles |
+| Truncation signposted | `search_countries limit=5` | `shown: 5`, `total > 5`, and a `note` |
+| Unknown region | `search_countries region="Middle Earth"` | `isError`, lists all 30 valid regions |
+
+**Check the annotations.** All five tools should report `readOnlyHint: true` and
+`openWorldHint: false` — this is what lets clients skip confirmation prompts:
+
+```bash
+npx -y @modelcontextprotocol/inspector --cli .venv/bin/python server.py --method tools/list 2>/dev/null | grep -A5 annotations
+```
 
 ## Automated tests
 
@@ -167,9 +186,11 @@ subprocess and no network, so the whole suite runs in well under a second:
 .venv/bin/python -m pytest -v tests/test_country.py
 ```
 
-`tests/test_server.py` asserts the tool count and that every tool has a description,
-so adding a tool without a docstring — or forgetting to bump the count — fails the
-suite.
+`tests/test_server.py` asserts the exact tool inventory, that every tool has a description,
+that every parameter has a description, and that all four annotations are declared — so a
+tool added without docs or annotations fails the suite. `tests/test_countries.py` covers name
+resolution — normalization, the curated alias table, ambiguity reporting, and a regression
+test for the Germany/Georgia wrong-answer bug described in [DESIGN.md](DESIGN.md).
 
 Use pytest for anything you want to keep. Reach for the Inspector when you want to
 see exactly what a client sees, or when you're checking a tool's description and
