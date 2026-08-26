@@ -1,0 +1,2 @@
+fastmcp>=2.0
+foss42 @ git+https://github.com/foss42/foss42-core.git
