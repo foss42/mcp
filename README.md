@@ -1,16 +1,12 @@
 # foss42 MCP Server
 
 An [MCP](https://modelcontextprotocol.io) server exposing the
-[foss42](https://github.com/foss42/foss42-core) utilities behind
-[API Dash](https://apidash.dev) — country data, text and case conversion, and
+[foss42](https://github.com/foss42/foss42-core) utilities — country data, text and case conversion, and
 human-friendly number and date formatting.
 
 Built with [FastMCP](https://gofastmcp.com). **5 workflow-shaped tools**, no API key, no
 network calls — everything runs locally against bundled data.
 
-> Designed for agents, not as an endpoint-per-tool port. A REST-faithful port needed 35
-> tools, answered "what's the population of Germany?" with **Georgia's**, and silently
-> returned every snake_case field name unchanged when asked for camelCase.
 > See **[DESIGN.md](DESIGN.md)** for the reasoning and measured before/after.
 
 - [Quick start](#quick-start)
