@@ -66,7 +66,11 @@ def get_country_info(
 
     Ask only for what you need; every field you omit is context you save.
     """
-    fields = [f.value for f in (include or _DEFAULT_FIELDS)]
+    if include is not None and not include:
+        raise ToolError(
+            "Pass at least one field in `include`, or omit it to use the defaults."
+        )
+    fields = [f.value for f in (include if include is not None else _DEFAULT_FIELDS)]
     queries = [country] if isinstance(country, str) else country
     if not queries:
         raise ToolError("Pass at least one country name or code.")
