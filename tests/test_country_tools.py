@@ -24,6 +24,11 @@ async def test_include_narrows_the_response(client):
     assert "stats" not in res.data
 
 
+async def test_empty_include_list_raises_tool_error(client):
+    with pytest.raises(ToolError, match="include"):
+        await client.call_tool("get_country_info", {"country": "India", "include": []})
+
+
 async def test_batch_lookup(client):
     res = await client.call_tool(
         "get_country_info", {"country": ["India", "China"], "include": ["stats"]}
